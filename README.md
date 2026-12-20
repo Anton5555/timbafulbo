@@ -1,8 +1,31 @@
 # timbafulbo
 
+A World Cup 2026 prediction game ("prode") for friends. More than 100 players predicted every match across private leagues during the tournament. I built it on my own in under a month, from the first commit to the opening match. It's bilingual (Spanish and English).
+
+**Stack:** Next.js (App Router) · TypeScript · Prisma · PostgreSQL (Supabase) · Better Auth (Google OAuth) · next-intl · Supabase Realtime · shadcn/ui · Vercel · GitHub Actions
+
+## What it does
+
+- **Private leagues.** Create a league, invite friends by link or email, and play in several leagues at once. You can enter a prediction for all your leagues in one go, or copy predictions from one league to another.
+- **Match predictions.** Predict the scoreline of every match. In knockout rounds a predicted draw asks you to pick the penalty-shootout winner, and getting that wrong scores 0.
+- **Scoring.** An exact score beats a correct result, and semis, the third-place match and the final are worth double. There are also bonus predictions such as the tournament winner.
+- **Live standings and chat.** Leaderboards per league, plus a chat for each league with live updates through Supabase Realtime. Messages are written through authenticated server actions, not directly to the database.
+- **Real fixtures and results.** A GitHub Actions job syncs fixtures and live scores from football-data.org. It runs incrementally during match windows and as a full upsert after a stage closes.
+
+## Engineering highlights
+
+- **Migrations that can't hit the wrong database.** Wrapper scripts refuse `migrate dev` against anything that isn't local, and refuse `migrate deploy` unless the target is remote *and* `ALLOW_REMOTE_MIGRATION=true`. Production migrations run from a dedicated GitHub Actions workflow.
+- **Rehearsed before kickoff.** Scripts reset the tournament and simulate results in deterministic batches, knockout bracket included, so the whole World Cup could be played through with friends before it started (see [Manual full-tournament rehearsal](#manual-full-tournament-rehearsal-with-friends)).
+- **Edge cases covered by tests.** Penalty scoring, 0–0 predictions, match status, the visibility of matches that haven't started, chat validation and the football-data sync all have tests in [`scripts/tests`](scripts/tests).
+- **i18n from day one.** Every route is localized with next-intl (`app/[locale]`), and the messages are in [`messages/`](messages).
+
+---
+
+# Development
+
 Next.js app with Prisma + PostgreSQL.
 
-## Better Auth (Google OAuth only)
+### Better Auth (Google OAuth only)
 
 This project is configured for Better Auth using Google OAuth (no email/password flow).
 
@@ -40,11 +63,11 @@ http://localhost:3000/api/auth/callback/google
 - Better Auth client: `lib/auth-client.ts`
 - Sign in: use Google from the home page (`app/page.tsx`), which also shows the next upcoming matches from the database.
 
-## Prisma workflow (safe local first)
+### Prisma workflow (safe local first)
 
 This project is configured to avoid accidental remote migrations.
 
-### 1) Local development database
+#### 1) Local development database
 
 Set `DATABASE_URL` in `.env` to your local PostgreSQL:
 
@@ -64,14 +87,14 @@ On Windows PowerShell:
 Copy-Item .env.example .env
 ```
 
-### 2) Validate and generate client
+#### 2) Validate and generate client
 
 ```bash
 pnpm prisma:validate
 pnpm prisma:generate
 ```
 
-### 3) Create/apply local migrations
+#### 3) Create/apply local migrations
 
 Create and apply migration to your local DB:
 
@@ -85,7 +108,7 @@ Create migration files without applying:
 pnpm prisma:migrate:create -- --name add_bonus_points
 ```
 
-### 4) Seed World Cup (`WC`) from football-data.org cache
+#### 4) Seed World Cup (`WC`) from football-data.org cache
 
 1. Add `FOOTBALL_DATA_API_TOKEN` to `.env` (same token as in your football-data.org account). See [.env.example](.env.example).
 
@@ -107,7 +130,7 @@ pnpm prisma:seed
 
 **Undefined teams:** if the API omits a side’s team id (e.g. knockout slots not yet drawn), the seed **skips** that fixture instead of creating placeholder teams. Knockout pairings appear after a full sync or via manual rehearsal scripts.
 
-### 4b) Match sync — incremental and full (production / CI)
+#### 4b) Match sync — incremental and full (production / CI)
 
 The seed wipes and reloads everything; to sync live data from football-data.org without deleting predictions there are two modes (same script):
 
@@ -146,19 +169,19 @@ It does not require Resend or other Next `env.ts` variables: the script reads on
 - **Scoring:** if the real match ends as a draw in the stored scoreline (regular time per the API), points also depend on getting the penalty winner right. **If you predict the draw but miss the penalty winner, you get 0 points** for that match.
 - The official winner for drawn KO matches comes from football-data (`score.winner`) once the match is `FINISHED`; incremental sync also updates that field.
 
-### 5) Open Prisma Studio (optional)
+#### 5) Open Prisma Studio (optional)
 
 ```bash
 pnpm prisma:studio
 ```
 
-## Manual full-tournament rehearsal (with friends)
+### Manual full-tournament rehearsal (with friends)
 
 Use this flow to test a full tournament before real WC matches happen. In Cursor, open the **WC manual rehearsal** canvas (`canvases/wc-manual-rehearsal-guide.canvas.tsx`) beside the chat for a step-by-step checklist.
 
 **CLI env files:** `pnpm prisma:seed`, `football-data:*`, and `manual-test:wc:*` load **`.env` only** (via `dotenv/config`), not `.env.local`. Put `DATABASE_URL` and tokens the scripts need in `.env`, or set them in the shell for one-off prod runs. `pnpm dev` uses both `.env` and `.env.local` (`.env.local` wins on conflicts).
 
-### 1) Load current WC fixtures
+#### 1) Load current WC fixtures
 
 ```bash
 pnpm football-data:refresh:wc
@@ -167,7 +190,7 @@ pnpm prisma:seed
 
 The seed skips API fixtures without both team ids (no placeholder knockout rows). See [§4 Seed World Cup](#4-seed-world-cup-wc-from-football-dataorg-cache) above.
 
-### 2) Rehearsal reset: reopen all matches and set phase kickoffs
+#### 2) Rehearsal reset: reopen all matches and set phase kickoffs
 
 ```bash
 pnpm manual-test:wc:prepare
@@ -206,7 +229,7 @@ pnpm manual-test:wc:prepare -- --allow-remote --clear-predictions
 
 This sets every match to `SCHEDULED`, clears scores/final flags, and assigns per-stage kickoffs as in the table above.
 
-### 3) Simulate completed matches in batches
+#### 3) Simulate completed matches in batches
 
 ```bash
 # finalize next 8 pending matches with deterministic mock results
@@ -239,7 +262,7 @@ Repeat **finalize** for the matches you want to close (by stage or in batches). 
 
 Re-run `prepare` on prod only if you need to reset kickoffs/scores for every match already in the DB (it does not remove tournaments or users).
 
-### 4) Playoff rehearsal — mock knockout bracket (scripts only)
+#### 4) Playoff rehearsal — mock knockout bracket (scripts only)
 
 For a **dry run**, after the **group stage** is fully final you can **create the next knockout round** in the database with deterministic mock data (not FIFA standings). Rows use `externalId` values like `manual-wc-2026-ROUND_OF_32-01`.
 
@@ -286,7 +309,7 @@ These manual-test scripts only run when one of these conditions is true:
 - `DATABASE_URL` looks local (`localhost`, `127.0.0.1`, docker host names), or
 - both `MANUAL_TEST_ALLOW_REMOTE=true` and `--allow-remote` are provided.
 
-## Production deploy (Vercel + Supabase)
+### Production deploy (Vercel + Supabase)
 
 This section is the single source of truth for which env vars belong where. Annotations also live in [.env.example](.env.example).
 
@@ -409,13 +432,13 @@ Copy the **Publishable key** from Supabase Dashboard → **API Keys** (tab “Pu
 
 After the first deploy, enable Realtime for `"TournamentChatMessage"` and run the SQL in [docs/SUPABASE_REALTIME.md](docs/SUPABASE_REALTIME.md).
 
-## Why these scripts are safe
+### Why these scripts are safe
 
 - `pnpm prisma:migrate:dev` is blocked unless `DATABASE_URL` looks local (`localhost`, `127.0.0.1`, docker host names).
 - `pnpm prisma:migrate:deploy` uses `REMOTE_DATABASE_URL` when present (recommended), is blocked on local URLs, and also requires `ALLOW_REMOTE_MIGRATION=true`.
 - This prevents accidentally running the wrong migration flow against Supabase/production.
 
-## Useful commands
+### Useful commands
 
 ```bash
 pnpm prisma:format
